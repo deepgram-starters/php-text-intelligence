@@ -292,41 +292,18 @@ if ($requestUri === '/api/text-intelligence' && $requestMethod === 'POST') {
         sendError(400, 'validation_error', 'INVALID_TEXT', "Request must contain either 'text' or 'url', not both");
     }
 
-    // If URL provided, validate and fetch text content
-    $textContent = $text;
+    // A URL is passed to Deepgram, which fetches it; this server never does.
     if (!empty($url)) {
         // Validate URL format
         if (filter_var($url, FILTER_VALIDATE_URL) === false) {
             sendError(400, 'validation_error', 'INVALID_URL', 'Invalid URL format');
         }
-
-        // Fetch text from URL
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_TIMEOUT => 30,
-        ]);
-        $fetchedContent = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlError = curl_error($ch);
-    
-
-        if ($fetchedContent === false) {
-            sendError(400, 'validation_error', 'INVALID_URL', 'Failed to fetch URL: ' . $curlError);
-        }
-
-        if ($httpCode < 200 || $httpCode >= 300) {
-            sendError(400, 'validation_error', 'INVALID_URL', 'Failed to fetch URL: HTTP ' . $httpCode);
-        }
-
-        $textContent = $fetchedContent;
-    }
-
-    // Check for empty text
-    if (empty(trim($textContent ?? ''))) {
+    } elseif (empty(trim($text ?? ''))) {
+        // Check for empty text
         sendError(400, 'validation_error', 'EMPTY_TEXT', 'Text content cannot be empty');
     }
+    $errorCode = !empty($url) ? 'INVALID_URL' : 'INVALID_TEXT';
+    $errorMessage = !empty($url) ? 'Failed to process URL' : 'Failed to process text';
 
     // Extract query parameters for intelligence features
     $queryParams = [];
@@ -360,7 +337,7 @@ if ($requestUri === '/api/text-intelligence' && $requestMethod === 'POST') {
     }
 
     // Build request body for Deepgram
-    $dgBody = json_encode(['text' => $textContent]);
+    $dgBody = json_encode(!empty($url) ? ['url' => $url] : ['text' => $text]);
 
     // Call Deepgram Read API via cURL
     $ch = curl_init($dgUrl);
@@ -382,13 +359,14 @@ if ($requestUri === '/api/text-intelligence' && $requestMethod === 'POST') {
 
     if ($dgResponse === false) {
         error_log('Deepgram API Error: ' . $dgCurlError);
-        sendError(400, 'processing_error', 'INVALID_TEXT', 'Failed to process text: ' . $dgCurlError);
+        sendError(400, 'processing_error', $errorCode, $errorMessage . ': ' . $dgCurlError);
     }
 
     // Handle non-2xx from Deepgram
     if ($dgHttpCode < 200 || $dgHttpCode >= 300) {
         error_log('Deepgram API Error (status ' . $dgHttpCode . '): ' . $dgResponse);
-        sendError(400, 'processing_error', 'INVALID_TEXT', 'Failed to process text');
+        $dgError = json_decode($dgResponse, true);
+        sendError(400, 'processing_error', $errorCode, $dgError['err_msg'] ?? $errorMessage);
     }
 
     // Parse Deepgram response
