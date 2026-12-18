@@ -365,7 +365,8 @@ if ($requestUri === '/api/text-intelligence' && $requestMethod === 'POST') {
     // Handle non-2xx from Deepgram
     if ($dgHttpCode < 200 || $dgHttpCode >= 300) {
         error_log('Deepgram API Error (status ' . $dgHttpCode . '): ' . $dgResponse);
-        sendError(400, 'processing_error', $errorCode, $errorMessage);
+        $dgError = json_decode($dgResponse, true);
+        sendError(400, 'processing_error', $errorCode, $dgError['err_msg'] ?? $errorMessage);
     }
 
     // Parse Deepgram response
